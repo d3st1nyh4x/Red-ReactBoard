@@ -1,0 +1,12 @@
+{
+    "author": ["d3st1nyh4x"],
+    "name": "ReactionBoard",
+    "short": "Reposts messages with many unique reactions to a chosen channel.",
+    "description": "Monitors reactions across the server. When a message accumulates a configurable number of unique non-poster non-bot reactors, the cog reposts it to a designated channel as an embed. Per-guild toggle, threshold, and admin-test trigger emoji.",
+    "tags": ["starboard", "reactions", "highlight"],
+    "min_bot_version": "3.5.0",
+    "requirements": [],
+    "hidden": false,
+    "disabled": false,
+    "type": "COG"
+}
