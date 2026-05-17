@@ -214,3 +214,103 @@ class ReactionBoard(commands.Cog):
         if self._lock_refcounts[message_id] <= 0:
             self._message_locks.pop(message_id, None)
             self._lock_refcounts.pop(message_id, None)
+
+    @commands.group(name="reactionboard", aliases=["rb"], invoke_without_command=True)
+    @commands.guild_only()
+    @commands.admin_or_permissions(administrator=True)
+    async def reactionboard_group(self, ctx: commands.Context):
+        """ReactionBoard configuration."""
+        await ctx.invoke(self.reactionboard_status)
+
+    @reactionboard_group.command(name="threshold")
+    async def reactionboard_threshold(self, ctx: commands.Context, n: int):
+        """Set the unique-reactor threshold (2-100)."""
+        if not 2 <= n <= 100:
+            await ctx.send("❌ Threshold must be between 2 and 100.")
+            return
+        await self.config.guild(ctx.guild).threshold.set(n)
+        await ctx.send(f"✅ Threshold set to {n} unique reactions.")
+        log.info("Threshold set to %s in guild %s", n, ctx.guild.id)
+
+    @reactionboard_group.command(name="toggle")
+    async def reactionboard_toggle(self, ctx: commands.Context):
+        """Enable or disable monitoring for this guild."""
+        gcfg = self.config.guild(ctx.guild)
+        enabled = await gcfg.enabled()
+        if not enabled:
+            dest_id = await gcfg.destination_channel_id()
+            if dest_id is None:
+                await ctx.send(
+                    "❌ Set a destination channel first by running `[p]reactionboard channel` "
+                    "in the target channel."
+                )
+                return
+            dest_channel = ctx.guild.get_channel(dest_id) if hasattr(ctx.guild, "get_channel") else None
+            if dest_channel is None:
+                getter = getattr(ctx.guild, "get_channel_or_thread", None)
+                if getter is not None:
+                    dest_channel = getter(dest_id)
+            if dest_channel is None:
+                await ctx.send(
+                    "❌ The configured destination channel no longer exists. "
+                    "Run `[p]reactionboard channel` in a valid channel."
+                )
+                return
+            await gcfg.enabled.set(True)
+            await ctx.send("✅ Monitoring enabled.")
+            log.info("Enabled in guild %s", ctx.guild.id)
+        else:
+            await gcfg.enabled.set(False)
+            await ctx.send("🛑 Monitoring disabled.")
+            log.info("Disabled in guild %s", ctx.guild.id)
+
+    @reactionboard_group.command(name="status")
+    async def reactionboard_status(self, ctx: commands.Context):
+        """Show current ReactionBoard configuration."""
+        gcfg = self.config.guild(ctx.guild)
+        enabled = await gcfg.enabled()
+        dest_id = await gcfg.destination_channel_id()
+        threshold = await gcfg.threshold()
+        test_emoji_cfg = await gcfg.test_emoji()
+        posted = await gcfg.posted_message_ids()
+
+        embed = discord.Embed(
+            title="ReactionBoard status",
+            color=discord.Color.gold(),
+        )
+        embed.add_field(name="Enabled", value="✅" if enabled else "🛑", inline=True)
+
+        if dest_id is None:
+            dest_display = "not set"
+        else:
+            getter = getattr(ctx.guild, "get_channel_or_thread", None) or getattr(ctx.guild, "get_channel", None)
+            dest_channel = getter(dest_id) if getter else None
+            if dest_channel is None:
+                dest_display = f"⚠ deleted (id {dest_id})"
+            else:
+                dest_display = f"<#{dest_id}>"
+                me = getattr(ctx.guild, "me", None)
+                if me is not None:
+                    perms = dest_channel.permissions_for(me)
+                    missing = []
+                    if not getattr(perms, "send_messages", True):
+                        missing.append("send_messages")
+                    if not getattr(perms, "embed_links", True):
+                        missing.append("embed_links")
+                    if missing:
+                        dest_display += f"\n⚠ missing: {', '.join(missing)}"
+        embed.add_field(name="Destination channel", value=dest_display, inline=False)
+
+        embed.add_field(name="Threshold", value=str(threshold), inline=True)
+
+        if test_emoji_cfg is None:
+            te_display = "not set"
+        elif test_emoji_cfg.get("id"):
+            te_display = f"<:custom:{test_emoji_cfg['id']}>"
+        else:
+            te_display = test_emoji_cfg.get("unicode", "not set")
+        embed.add_field(name="Admin test emoji", value=te_display, inline=True)
+
+        embed.add_field(name="Reposted so far", value=str(len(posted)), inline=True)
+
+        await ctx.send(embed=embed)
