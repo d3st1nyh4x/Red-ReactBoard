@@ -44,3 +44,76 @@ class TestMatchesTestEmoji:
         # comparison must treat the whole grapheme as one string.
         flag = "🇺🇸"
         assert matches_test_emoji(FakeEmoji(name=flag, id=None), {"unicode": flag}) is True
+
+
+from reactionboard._helpers import count_unique_reactors
+from tests.conftest import FakeAuthor, FakeMessage, FakeReaction
+
+
+# Encodes WHY: the threshold is the number of *humans other than the poster*
+# who reacted. The poster signaling their own message and bot users padding
+# counts would both undermine the "this message earned attention" signal.
+
+class TestCountUniqueReactors:
+    @pytest.mark.asyncio
+    async def test_counts_distinct_non_poster_non_bot_users(self):
+        author = FakeAuthor(id=1)
+        msg = FakeMessage(
+            id=10,
+            author=author,
+            reactions=[
+                FakeReaction("👍", user_ids=[2, 3, 4]),
+                FakeReaction("❤️", user_ids=[2, 5]),
+            ],
+        )
+        # 2, 3, 4, 5 = 4 distinct non-poster users
+        assert await count_unique_reactors(msg) == 4
+
+    @pytest.mark.asyncio
+    async def test_excludes_poster_self_reaction(self):
+        author = FakeAuthor(id=1)
+        msg = FakeMessage(
+            id=10,
+            author=author,
+            reactions=[FakeReaction("👍", user_ids=[1, 2, 3])],
+        )
+        # poster (1) is excluded
+        assert await count_unique_reactors(msg) == 2
+
+    @pytest.mark.asyncio
+    async def test_excludes_bot_reactors(self):
+        author = FakeAuthor(id=1)
+        msg = FakeMessage(
+            id=10,
+            author=author,
+            reactions=[
+                FakeReaction(
+                    "👍",
+                    user_ids=[2, 3, 999],
+                    user_is_bot={999: True},
+                ),
+            ],
+        )
+        # 999 is a bot
+        assert await count_unique_reactors(msg) == 2
+
+    @pytest.mark.asyncio
+    async def test_returns_zero_when_no_reactions(self):
+        author = FakeAuthor(id=1)
+        msg = FakeMessage(id=10, author=author, reactions=[])
+        assert await count_unique_reactors(msg) == 0
+
+    @pytest.mark.asyncio
+    async def test_counts_same_user_across_emoji_once(self):
+        author = FakeAuthor(id=1)
+        msg = FakeMessage(
+            id=10,
+            author=author,
+            reactions=[
+                FakeReaction("👍", user_ids=[2]),
+                FakeReaction("❤️", user_ids=[2]),
+                FakeReaction("🎉", user_ids=[2]),
+            ],
+        )
+        # one human reacting with three emoji counts as 1
+        assert await count_unique_reactors(msg) == 1

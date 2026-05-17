@@ -21,3 +21,18 @@ def matches_test_emoji(payload_emoji: Any, cfg: Optional[dict]) -> bool:
     if cfg.get("unicode") is not None:
         return payload_emoji.id is None and payload_emoji.name == cfg["unicode"]
     return False
+
+
+async def count_unique_reactors(message: Any) -> int:
+    """Count distinct non-poster non-bot users reacting to a message.
+
+    Iterates every reaction's user list; one user reacting with multiple
+    different emoji counts once.
+    """
+    reactors: set[int] = set()
+    poster_id = message.author.id
+    for reaction in message.reactions:
+        async for user in reaction.users():
+            if user.id != poster_id and not user.bot:
+                reactors.add(user.id)
+    return len(reactors)
