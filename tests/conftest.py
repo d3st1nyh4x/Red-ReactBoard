@@ -1,6 +1,7 @@
 """Test fakes and fixtures for ReactionBoard."""
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Optional
 from unittest.mock import AsyncMock, MagicMock
@@ -48,7 +49,7 @@ class FakeConfig:
 
     def _ensure(self, gid: int) -> dict:
         if gid not in self._guilds:
-            self._guilds[gid] = dict(self._DEFAULTS)
+            self._guilds[gid] = copy.deepcopy(self._DEFAULTS)
         return self._guilds[gid]
 
     def guild(self, g) -> _GuildView:

@@ -100,7 +100,7 @@ class ReactionBoard(commands.Cog):
         if channel is None:
             return
 
-        # 8. Admin-test path (Task 10) — placeholder
+        # 8. Admin-test path
         test_emoji_cfg = await gcfg.test_emoji()
         if test_emoji_cfg is not None and await self._try_admin_test(
             payload, gcfg, guild, channel, test_emoji_cfg
@@ -118,7 +118,6 @@ class ReactionBoard(commands.Cog):
         if payload.user_id == payload.message_author_id:
             return
 
-        # 12–20: filled by Task 9
         await self._do_repost(payload, gcfg, guild, channel)
 
     async def _try_admin_test(self, payload, gcfg, guild, channel, test_emoji_cfg) -> bool:
@@ -283,11 +282,7 @@ class ReactionBoard(commands.Cog):
                     "in the target channel."
                 )
                 return
-            dest_channel = ctx.guild.get_channel(dest_id) if hasattr(ctx.guild, "get_channel") else None
-            if dest_channel is None:
-                getter = getattr(ctx.guild, "get_channel_or_thread", None)
-                if getter is not None:
-                    dest_channel = getter(dest_id)
+            dest_channel = ctx.guild.get_channel_or_thread(dest_id)
             if dest_channel is None:
                 await ctx.send(
                     "❌ The configured destination channel no longer exists. "
