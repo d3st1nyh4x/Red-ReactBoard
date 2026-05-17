@@ -49,3 +49,41 @@ def trim_dedup_list(ids: list[int]) -> list[int]:
     if len(ids) <= DEDUP_CAP:
         return list(ids)
     return list(ids[-DEDUP_CAP:])
+
+
+_MAX_DESC_LEN = 2000
+
+
+def build_repost_embed(message: Any, source_channel_mention: str, reactor_count: int) -> discord.Embed:
+    """Construct the gold embed posted to the destination channel.
+
+    Pure-ish: only depends on discord.Embed and primitive fields off `message`.
+    """
+    embed = discord.Embed(color=discord.Color.gold())
+    embed.set_author(
+        name=message.author.display_name,
+        icon_url=message.author.display_avatar.url,
+    )
+
+    content = message.content or ""
+    if content:
+        if len(content) > _MAX_DESC_LEN:
+            content = content[: _MAX_DESC_LEN - 1] + "…"
+        embed.description = content
+
+    for att in message.attachments:
+        ct = (getattr(att, "content_type", None) or "")
+        if ct.startswith("image/"):
+            embed.set_image(url=att.url)
+            break
+
+    embed.add_field(name="Channel", value=source_channel_mention, inline=True)
+    embed.add_field(name="Reactions", value=str(reactor_count), inline=True)
+    embed.add_field(
+        name="Original",
+        value=f"[Jump →]({message.jump_url})",
+        inline=False,
+    )
+
+    embed.timestamp = message.created_at
+    return embed
