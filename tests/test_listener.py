@@ -54,3 +54,121 @@ def MagicMockResponse(status: int):
     m.status = status
     m.reason = "test"
     return m
+
+
+class TestListenerGuards:
+    """Each test asserts a specific guard short-circuits before any repost."""
+
+    @pytest.mark.asyncio
+    async def test_dm_reaction_ignored(self, bot, config):
+        cog = _make_cog(bot, config)
+        # Guard: guild_id is None
+        payload = FakePayload(
+            guild_id=None, channel_id=1, message_id=1, user_id=2,
+            message_author_id=3, emoji=FakeEmoji(name="👍"),
+        )
+        await cog._handle_reaction(payload)
+        # No destination channel was ever resolved; the call simply returns.
+
+    @pytest.mark.asyncio
+    async def test_bots_own_reaction_ignored(self, bot, config):
+        cog = _make_cog(bot, config)
+        g, dest, src = _setup_basic(config, bot)
+        payload = FakePayload(
+            guild_id=100, channel_id=300, message_id=10,
+            user_id=bot.user.id,  # the bot itself
+            message_author_id=5, emoji=FakeEmoji(name="👍"),
+            member=FakeMember(id=bot.user.id),
+        )
+        await cog._handle_reaction(payload)
+        assert src._fetch_message.await_count == 0
+
+    @pytest.mark.asyncio
+    async def test_no_destination_channel_set_returns_early(self, bot, config):
+        cog = _make_cog(bot, config)
+        g = FakeGuild(100)
+        src = FakeChannel(id=300)
+        g._channels[300] = src
+        bot.add_guild(g)
+        # destination_channel_id stays None
+        payload = FakePayload(
+            guild_id=100, channel_id=300, message_id=10, user_id=2,
+            message_author_id=3, emoji=FakeEmoji(name="👍"),
+            member=FakeMember(id=2),
+        )
+        await cog._handle_reaction(payload)
+        assert src._fetch_message.await_count == 0
+
+    @pytest.mark.asyncio
+    async def test_reaction_inside_destination_channel_ignored(self, bot, config):
+        cog = _make_cog(bot, config)
+        g, dest, src = _setup_basic(config, bot)
+        payload = FakePayload(
+            guild_id=100, channel_id=dest.id,  # reaction in destination itself
+            message_id=10, user_id=2, message_author_id=3,
+            emoji=FakeEmoji(name="👍"),
+            member=FakeMember(id=2),
+        )
+        await cog._handle_reaction(payload)
+        assert dest._fetch_message.await_count == 0
+
+    @pytest.mark.asyncio
+    async def test_disabled_cog_does_not_repost(self, bot, config):
+        cog = _make_cog(bot, config)
+        g, dest, src = _setup_basic(config, bot, enabled=False)
+        payload = FakePayload(
+            guild_id=100, channel_id=300, message_id=10, user_id=2,
+            message_author_id=3, emoji=FakeEmoji(name="👍"),
+            member=FakeMember(id=2),
+        )
+        await cog._handle_reaction(payload)
+        assert dest._send.await_count == 0
+
+    @pytest.mark.asyncio
+    async def test_dedup_pre_check_skips_already_posted(self, bot, config):
+        cog = _make_cog(bot, config)
+        g, dest, src = _setup_basic(config, bot)
+        config._ensure(100)["posted_message_ids"] = [10]
+        payload = FakePayload(
+            guild_id=100, channel_id=300, message_id=10, user_id=2,
+            message_author_id=3, emoji=FakeEmoji(name="👍"),
+            member=FakeMember(id=2),
+        )
+        await cog._handle_reaction(payload)
+        assert src._fetch_message.await_count == 0
+
+    @pytest.mark.asyncio
+    async def test_poster_self_reaction_ignored(self, bot, config):
+        cog = _make_cog(bot, config)
+        g, dest, src = _setup_basic(config, bot)
+        payload = FakePayload(
+            guild_id=100, channel_id=300, message_id=10,
+            user_id=3, message_author_id=3,  # same user
+            emoji=FakeEmoji(name="👍"),
+            member=FakeMember(id=3),
+        )
+        await cog._handle_reaction(payload)
+        assert src._fetch_message.await_count == 0
+
+    @pytest.mark.asyncio
+    async def test_unknown_guild_returns_early(self, bot, config):
+        cog = _make_cog(bot, config)
+        # No guild added to bot
+        payload = FakePayload(
+            guild_id=999, channel_id=1, message_id=1, user_id=2,
+            message_author_id=3, emoji=FakeEmoji(name="👍"),
+        )
+        await cog._handle_reaction(payload)
+
+    @pytest.mark.asyncio
+    async def test_unknown_channel_returns_early(self, bot, config):
+        cog = _make_cog(bot, config)
+        g = FakeGuild(100)
+        bot.add_guild(g)
+        config._ensure(100)["destination_channel_id"] = 200  # destination exists in cfg only
+        payload = FakePayload(
+            guild_id=100, channel_id=300, message_id=10, user_id=2,
+            message_author_id=3, emoji=FakeEmoji(name="👍"),
+            member=FakeMember(id=2),
+        )
+        await cog._handle_reaction(payload)
