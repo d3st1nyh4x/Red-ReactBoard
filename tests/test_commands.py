@@ -158,3 +158,82 @@ class TestChannelCommand:
         assert config._ensure(100)["destination_channel_id"] is None
         sent = ctx.send.await_args.args[0]
         assert "embed_links" in sent
+
+
+class TestTestCommand:
+    @pytest.mark.asyncio
+    async def test_no_arg_disables_test_trigger(self, bot, config):
+        cog = _make_cog(bot, config)
+        g = FakeGuild(100)
+        config._ensure(100)["test_emoji"] = {"unicode": "🧪"}
+        ctx = _ctx(g, FakeChannel(id=1))
+        await cog.reactionboard_test.callback(cog, ctx, emoji=None)
+        assert config._ensure(100)["test_emoji"] is None
+        assert "disabled" in ctx.send.await_args.args[0].lower()
+
+    @pytest.mark.asyncio
+    async def test_unicode_emoji_accepted(self, bot, config):
+        cog = _make_cog(bot, config)
+        g = FakeGuild(100)
+        ctx = _ctx(g, FakeChannel(id=1))
+        await cog.reactionboard_test.callback(cog, ctx, emoji="🔥")
+        assert config._ensure(100)["test_emoji"] == {"unicode": "🔥"}
+
+    @pytest.mark.asyncio
+    async def test_unicode_flag_emoji_accepted(self, bot, config):
+        cog = _make_cog(bot, config)
+        g = FakeGuild(100)
+        ctx = _ctx(g, FakeChannel(id=1))
+        await cog.reactionboard_test.callback(cog, ctx, emoji="🇺🇸")
+        assert config._ensure(100)["test_emoji"] == {"unicode": "🇺🇸"}
+
+    @pytest.mark.asyncio
+    async def test_plain_ascii_rejected(self, bot, config):
+        cog = _make_cog(bot, config)
+        g = FakeGuild(100)
+        ctx = _ctx(g, FakeChannel(id=1))
+        await cog.reactionboard_test.callback(cog, ctx, emoji="x")
+        assert config._ensure(100)["test_emoji"] is None
+        assert "❌" in ctx.send.await_args.args[0]
+
+    @pytest.mark.asyncio
+    async def test_shortcode_form_rejected(self, bot, config):
+        cog = _make_cog(bot, config)
+        g = FakeGuild(100)
+        ctx = _ctx(g, FakeChannel(id=1))
+        await cog.reactionboard_test.callback(cog, ctx, emoji=":blah:")
+        assert config._ensure(100)["test_emoji"] is None
+
+    @pytest.mark.asyncio
+    async def test_custom_guild_emoji_accepted(self, bot, config):
+        import discord
+        from unittest.mock import MagicMock
+        cog = _make_cog(bot, config)
+        g = FakeGuild(100)
+        ctx = _ctx(g, FakeChannel(id=1))
+        from reactionboard.reactionboard import _parse_test_emoji_arg
+        emoji_obj = MagicMock(spec=discord.Emoji)
+        emoji_obj.id = 12345
+        emoji_obj.guild_id = 100
+        async def fake_convert(*args, **kwargs):
+            return emoji_obj
+        result, error = await _parse_test_emoji_arg(ctx, "<:cool:12345>", _convert=fake_convert)
+        assert error is None
+        assert result == {"id": 12345}
+
+    @pytest.mark.asyncio
+    async def test_custom_emoji_from_other_guild_rejected(self, bot, config):
+        import discord
+        from unittest.mock import MagicMock
+        from reactionboard.reactionboard import _parse_test_emoji_arg
+        g = FakeGuild(100)
+        ctx = _ctx(g, FakeChannel(id=1))
+        foreign = MagicMock(spec=discord.Emoji)
+        foreign.id = 99999
+        foreign.guild_id = 777
+        async def fake_convert(*args, **kwargs):
+            return foreign
+        result, error = await _parse_test_emoji_arg(ctx, "<:foreign:99999>", _convert=fake_convert)
+        assert result is None
+        assert error is not None
+        assert "this server" in error.lower()

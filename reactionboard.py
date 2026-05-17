@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 from typing import Optional
 
 import discord
@@ -10,6 +11,43 @@ from ._helpers import build_repost_embed, count_unique_reactors, matches_test_em
 log = logging.getLogger("red.reactionboard")
 
 _CONFIG_IDENTIFIER = 0x52454143_54424F41  # "REACTBOA" loosely; arbitrary stable int
+
+_SHORTCODE_RE = re.compile(r"^:[A-Za-z0-9_]+:$")
+_MAX_TEST_EMOJI_BYTES = 32
+
+
+async def _parse_test_emoji_arg(ctx, arg: str, _convert=None):
+    """Return (stored_dict, error_msg). One will be None.
+
+    Tries EmojiConverter first; on failure treats arg as a unicode emoji
+    candidate. `_convert` is a test seam.
+    """
+    if _convert is None:
+        async def _convert(c, a):
+            return await commands.EmojiConverter().convert(c, a)
+
+    # Try custom emoji
+    try:
+        emoji_obj = await _convert(ctx, arg)
+    except Exception:
+        emoji_obj = None
+
+    if isinstance(emoji_obj, discord.Emoji):
+        emoji_guild_id = getattr(emoji_obj, "guild_id", None)
+        if emoji_guild_id != ctx.guild.id:
+            return None, "❌ Custom test emoji must be from this server."
+        return {"id": emoji_obj.id}, None
+
+    # Unicode fallback
+    if not arg:
+        return None, "❌ Provide an emoji or omit the argument to disable."
+    if len(arg.encode("utf-8")) > _MAX_TEST_EMOJI_BYTES:
+        return None, "❌ Emoji argument is too long."
+    if _SHORTCODE_RE.match(arg):
+        return None, "❌ Couldn't resolve that emoji. Use a unicode emoji or a custom emoji from this server."
+    if all(ord(c) < 128 for c in arg):
+        return None, "❌ That doesn't look like an emoji. Use a unicode emoji or a custom emoji from this server."
+    return {"unicode": arg}, None
 
 
 class ReactionBoard(commands.Cog):
@@ -336,3 +374,27 @@ class ReactionBoard(commands.Cog):
         embed.add_field(name="Reposted so far", value=str(len(posted)), inline=True)
 
         await ctx.send(embed=embed)
+
+    @reactionboard_group.command(name="test")
+    async def reactionboard_test(self, ctx: commands.Context, emoji: str = None):
+        """Set or clear the admin-test trigger emoji.
+
+        With no argument, disables the trigger.
+        """
+        gcfg = self.config.guild(ctx.guild)
+        if emoji is None:
+            await gcfg.test_emoji.set(None)
+            await ctx.send("🛑 Admin test trigger disabled.")
+            log.info("Test emoji cleared in guild %s", ctx.guild.id)
+            return
+
+        parsed, err = await _parse_test_emoji_arg(ctx, emoji)
+        if err is not None:
+            await ctx.send(err)
+            return
+        await gcfg.test_emoji.set(parsed)
+        await ctx.send(
+            f"✅ Admin test emoji set to {emoji}. "
+            "Admins reacting with this on any message will trigger an instant repost."
+        )
+        log.info("Test emoji set in guild %s: %s", ctx.guild.id, parsed)
