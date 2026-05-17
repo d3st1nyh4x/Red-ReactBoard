@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from typing import Optional
 
@@ -24,3 +25,16 @@ class ReactionBoard(commands.Cog):
             posted_message_ids=[],
             test_emoji=None,
         )
+        self._message_locks: dict[int, asyncio.Lock] = {}
+        self._lock_refcounts: dict[int, int] = {}
+
+    @commands.Cog.listener()
+    async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent):
+        try:
+            await self._handle_reaction(payload)
+        except Exception:
+            log.exception("Unhandled error in on_raw_reaction_add")
+
+    async def _handle_reaction(self, payload: discord.RawReactionActionEvent) -> None:
+        # Filled in by Task 8 and Task 9.
+        return
