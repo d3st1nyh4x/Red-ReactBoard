@@ -289,3 +289,115 @@ class TestListenerRepost:
         assert len(stored) == DEDUP_CAP
         assert stored[-1] == 99999
         assert stored[0] == 1  # the first id (0) got trimmed
+
+
+class TestAdminTestPath:
+    @pytest.mark.asyncio
+    async def test_admin_with_matching_unicode_emoji_triggers_repost(self, bot, config):
+        cog = _make_cog(bot, config)
+        g, dest, src = _setup_basic(config, bot, enabled=False)  # disabled — admin-test bypasses
+        config._ensure(100)["test_emoji"] = {"unicode": "🧪"}
+
+        msg = FakeMessage(
+            id=10,
+            author=FakeAuthor(id=3),
+            content="test message",
+            reactions=[],
+        )
+        src._fetch_message = AsyncMock(return_value=msg)
+
+        admin = FakeMember(id=2, guild_permissions=FakeGuildPerms(administrator=True))
+        payload = FakePayload(
+            guild_id=100, channel_id=300, message_id=10,
+            user_id=2, message_author_id=3,
+            emoji=FakeEmoji(name="🧪", id=None),
+            member=admin,
+        )
+
+        await cog._handle_reaction(payload)
+
+        assert dest._send.await_count == 1
+        assert 10 in config._ensure(100)["posted_message_ids"]
+
+    @pytest.mark.asyncio
+    async def test_non_admin_with_test_emoji_does_not_bypass(self, bot, config):
+        cog = _make_cog(bot, config)
+        g, dest, src = _setup_basic(config, bot, enabled=False)
+        config._ensure(100)["test_emoji"] = {"unicode": "🧪"}
+
+        msg = FakeMessage(id=10, author=FakeAuthor(id=3))
+        src._fetch_message = AsyncMock(return_value=msg)
+
+        non_admin = FakeMember(id=2, guild_permissions=FakeGuildPerms(administrator=False))
+        payload = FakePayload(
+            guild_id=100, channel_id=300, message_id=10,
+            user_id=2, message_author_id=3,
+            emoji=FakeEmoji(name="🧪", id=None),
+            member=non_admin,
+        )
+
+        await cog._handle_reaction(payload)
+        # No bypass; falls through to enabled-guard which short-circuits since enabled=False.
+        assert dest._send.await_count == 0
+
+    @pytest.mark.asyncio
+    async def test_admin_with_wrong_emoji_falls_through_to_normal_path(self, bot, config):
+        cog = _make_cog(bot, config)
+        g, dest, src = _setup_basic(config, bot, threshold=1)  # enabled, threshold 1
+        config._ensure(100)["test_emoji"] = {"unicode": "🧪"}
+
+        msg = FakeMessage(
+            id=10,
+            author=FakeAuthor(id=3),
+            reactions=[FakeReaction("👍", user_ids=[2])],
+        )
+        src._fetch_message = AsyncMock(return_value=msg)
+
+        admin = FakeMember(id=2, guild_permissions=FakeGuildPerms(administrator=True))
+        payload = FakePayload(
+            guild_id=100, channel_id=300, message_id=10,
+            user_id=2, message_author_id=3,
+            emoji=FakeEmoji(name="👍", id=None),  # not the test emoji
+            member=admin,
+        )
+
+        await cog._handle_reaction(payload)
+        # Normal path: 1 reactor >= threshold 1 → repost.
+        assert dest._send.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_admin_test_bypasses_poster_self(self, bot, config):
+        cog = _make_cog(bot, config)
+        g, dest, src = _setup_basic(config, bot)
+        config._ensure(100)["test_emoji"] = {"unicode": "🧪"}
+
+        msg = FakeMessage(id=10, author=FakeAuthor(id=2))  # admin == poster
+        src._fetch_message = AsyncMock(return_value=msg)
+
+        admin = FakeMember(id=2, guild_permissions=FakeGuildPerms(administrator=True))
+        payload = FakePayload(
+            guild_id=100, channel_id=300, message_id=10,
+            user_id=2, message_author_id=2,  # reacting to own message
+            emoji=FakeEmoji(name="🧪", id=None),
+            member=admin,
+        )
+
+        await cog._handle_reaction(payload)
+        assert dest._send.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_admin_test_inside_destination_channel_still_blocked(self, bot, config):
+        cog = _make_cog(bot, config)
+        g, dest, src = _setup_basic(config, bot)
+        config._ensure(100)["test_emoji"] = {"unicode": "🧪"}
+
+        admin = FakeMember(id=2, guild_permissions=FakeGuildPerms(administrator=True))
+        payload = FakePayload(
+            guild_id=100, channel_id=dest.id,  # in destination
+            message_id=10, user_id=2, message_author_id=3,
+            emoji=FakeEmoji(name="🧪", id=None),
+            member=admin,
+        )
+
+        await cog._handle_reaction(payload)
+        assert dest._send.await_count == 0

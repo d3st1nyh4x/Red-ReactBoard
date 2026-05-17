@@ -84,8 +84,51 @@ class ReactionBoard(commands.Cog):
         await self._do_repost(payload, gcfg, guild, channel)
 
     async def _try_admin_test(self, payload, gcfg, guild, channel, test_emoji_cfg) -> bool:
-        # Filled by Task 10. Return False so the normal pipeline continues.
-        return False
+        """Returns True iff the admin-test path matched and was executed."""
+        if not matches_test_emoji(payload.emoji, test_emoji_cfg):
+            return False
+        member = payload.member
+        if member is None or not member.guild_permissions.administrator:
+            return False
+
+        message_id = payload.message_id
+        lock = await self._acquire_lock(message_id)
+        try:
+            try:
+                message = await channel.fetch_message(message_id)
+            except (discord.NotFound, discord.Forbidden) as e:
+                log.debug("admin-test fetch failed for %s: %s", message_id, e)
+                return True
+            except discord.HTTPException:
+                log.exception("HTTP error in admin-test fetch %s", message_id)
+                return True
+
+            embed = build_repost_embed(
+                message,
+                source_channel_mention=channel.mention,
+                reactor_count=await count_unique_reactors(message),
+            )
+            dest_id = await gcfg.destination_channel_id()
+            dest_channel = guild.get_channel_or_thread(dest_id)
+            if dest_channel is None:
+                log.warning("Admin-test: destination %s missing", dest_id)
+                return True
+            try:
+                await dest_channel.send(
+                    embed=embed,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+            except (discord.Forbidden, discord.HTTPException):
+                log.warning("Admin-test could not send repost in guild %s", guild.id)
+
+            posted = list(await gcfg.posted_message_ids())
+            posted.append(message_id)
+            posted = trim_dedup_list(posted)
+            await gcfg.posted_message_ids.set(posted)
+            log.info("Admin-test reposted message %s", message_id)
+            return True
+        finally:
+            self._release_lock(message_id)
 
     async def _do_repost(self, payload, gcfg, guild, channel) -> None:
         message_id = payload.message_id
