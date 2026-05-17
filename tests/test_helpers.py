@@ -117,3 +117,38 @@ class TestCountUniqueReactors:
         )
         # one human reacting with three emoji counts as 1
         assert await count_unique_reactors(msg) == 1
+
+
+from reactionboard._helpers import DEDUP_CAP, trim_dedup_list
+
+
+# Encodes WHY: the dedup list lives in Red Config and grows on every repost.
+# Capping prevents Config bloat across years of bot uptime; trimming from
+# the front keeps the most-recent entries (the ones most likely to receive
+# stragglers of reactions).
+
+class TestTrimDedupList:
+    def test_passthrough_below_cap(self):
+        ids = [1, 2, 3]
+        assert trim_dedup_list(ids) == [1, 2, 3]
+
+    def test_trims_from_front_when_over_cap(self):
+        ids = list(range(DEDUP_CAP + 5))
+        trimmed = trim_dedup_list(ids)
+        assert len(trimmed) == DEDUP_CAP
+        # the first 5 should be dropped, last DEDUP_CAP kept
+        assert trimmed[0] == 5
+        assert trimmed[-1] == DEDUP_CAP + 4
+
+    def test_exact_cap_is_untouched(self):
+        ids = list(range(DEDUP_CAP))
+        assert trim_dedup_list(ids) == ids
+
+    def test_empty_list(self):
+        assert trim_dedup_list([]) == []
+
+    def test_does_not_mutate_input(self):
+        ids = list(range(DEDUP_CAP + 3))
+        original = list(ids)
+        _ = trim_dedup_list(ids)
+        assert ids == original

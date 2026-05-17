@@ -36,3 +36,16 @@ async def count_unique_reactors(message: Any) -> int:
             if user.id != poster_id and not user.bot:
                 reactors.add(user.id)
     return len(reactors)
+
+
+DEDUP_CAP = 500
+
+
+def trim_dedup_list(ids: list[int]) -> list[int]:
+    """Return a list capped at DEDUP_CAP, keeping the most-recent entries.
+
+    Does not mutate the input.
+    """
+    if len(ids) <= DEDUP_CAP:
+        return list(ids)
+    return list(ids[-DEDUP_CAP:])
