@@ -172,3 +172,120 @@ class TestListenerGuards:
             member=FakeMember(id=2),
         )
         await cog._handle_reaction(payload)
+
+
+class TestListenerRepost:
+    @pytest.mark.asyncio
+    async def test_reposts_when_threshold_met(self, bot, config):
+        cog = _make_cog(bot, config)
+        g, dest, src = _setup_basic(config, bot, threshold=2)
+        msg = FakeMessage(
+            id=10,
+            author=FakeAuthor(id=3, display_name="bob"),
+            content="howdy",
+            reactions=[FakeReaction("👍", user_ids=[2, 4])],
+        )
+        src._fetch_message = AsyncMock(return_value=msg)
+        payload = FakePayload(
+            guild_id=100, channel_id=300, message_id=10,
+            user_id=4, message_author_id=3,
+            emoji=FakeEmoji(name="👍"),
+            member=FakeMember(id=4),
+        )
+
+        await cog._handle_reaction(payload)
+
+        assert dest._send.await_count == 1
+        kwargs = dest._send.await_args.kwargs
+        assert "embed" in kwargs
+        assert 10 in config._ensure(100)["posted_message_ids"]
+
+    @pytest.mark.asyncio
+    async def test_does_not_repost_below_threshold(self, bot, config):
+        cog = _make_cog(bot, config)
+        g, dest, src = _setup_basic(config, bot, threshold=3)
+        msg = FakeMessage(
+            id=10,
+            author=FakeAuthor(id=3),
+            reactions=[FakeReaction("👍", user_ids=[2, 4])],
+        )
+        src._fetch_message = AsyncMock(return_value=msg)
+        payload = FakePayload(
+            guild_id=100, channel_id=300, message_id=10,
+            user_id=4, message_author_id=3,
+            emoji=FakeEmoji(name="👍"),
+            member=FakeMember(id=4),
+        )
+
+        await cog._handle_reaction(payload)
+
+        assert dest._send.await_count == 0
+        assert 10 not in config._ensure(100)["posted_message_ids"]
+
+    @pytest.mark.asyncio
+    async def test_bot_authored_message_not_reposted(self, bot, config):
+        cog = _make_cog(bot, config)
+        g, dest, src = _setup_basic(config, bot, threshold=2)
+        msg = FakeMessage(
+            id=10,
+            author=FakeAuthor(id=42, bot=True),
+            reactions=[FakeReaction("👍", user_ids=[2, 4])],
+        )
+        src._fetch_message = AsyncMock(return_value=msg)
+        payload = FakePayload(
+            guild_id=100, channel_id=300, message_id=10,
+            user_id=4, message_author_id=42,
+            emoji=FakeEmoji(name="👍"),
+            member=FakeMember(id=4),
+        )
+
+        await cog._handle_reaction(payload)
+
+        assert dest._send.await_count == 0
+
+    @pytest.mark.asyncio
+    async def test_fetch_not_found_does_not_crash(self, bot, config):
+        import discord
+        cog = _make_cog(bot, config)
+        g, dest, src = _setup_basic(config, bot, threshold=2)
+        src._fetch_message = AsyncMock(
+            side_effect=discord.NotFound(MagicMockResponse(404), "gone")
+        )
+        payload = FakePayload(
+            guild_id=100, channel_id=300, message_id=10,
+            user_id=4, message_author_id=3,
+            emoji=FakeEmoji(name="👍"),
+            member=FakeMember(id=4),
+        )
+
+        # Should not raise.
+        await cog._handle_reaction(payload)
+        assert dest._send.await_count == 0
+
+    @pytest.mark.asyncio
+    async def test_dedup_appended_and_trimmed(self, bot, config):
+        cog = _make_cog(bot, config)
+        g, dest, src = _setup_basic(config, bot, threshold=1)
+        from reactionboard._helpers import DEDUP_CAP
+        existing = list(range(DEDUP_CAP))  # exactly at cap
+        config._ensure(100)["posted_message_ids"] = existing
+
+        msg = FakeMessage(
+            id=99999,
+            author=FakeAuthor(id=3),
+            reactions=[FakeReaction("👍", user_ids=[2])],
+        )
+        src._fetch_message = AsyncMock(return_value=msg)
+        payload = FakePayload(
+            guild_id=100, channel_id=300, message_id=99999,
+            user_id=2, message_author_id=3,
+            emoji=FakeEmoji(name="👍"),
+            member=FakeMember(id=2),
+        )
+
+        await cog._handle_reaction(payload)
+
+        stored = config._ensure(100)["posted_message_ids"]
+        assert len(stored) == DEDUP_CAP
+        assert stored[-1] == 99999
+        assert stored[0] == 1  # the first id (0) got trimmed

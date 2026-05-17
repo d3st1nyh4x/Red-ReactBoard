@@ -5,6 +5,8 @@ from typing import Optional
 import discord
 from redbot.core import Config, commands
 
+from ._helpers import build_repost_embed, count_unique_reactors, matches_test_emoji, trim_dedup_list
+
 log = logging.getLogger("red.reactionboard")
 
 _CONFIG_IDENTIFIER = 0x52454143_54424F41  # "REACTBOA" loosely; arbitrary stable int
@@ -86,5 +88,77 @@ class ReactionBoard(commands.Cog):
         return False
 
     async def _do_repost(self, payload, gcfg, guild, channel) -> None:
-        # Filled by Task 9.
-        return
+        message_id = payload.message_id
+        lock = await self._acquire_lock(message_id)
+        try:
+            # Re-check dedup inside the lock
+            posted = await gcfg.posted_message_ids()
+            if message_id in posted:
+                return
+
+            try:
+                message = await channel.fetch_message(message_id)
+            except (discord.NotFound, discord.Forbidden) as e:
+                log.debug("fetch_message failed for %s: %s", message_id, e)
+                return
+            except discord.HTTPException:
+                log.exception("HTTP error fetching message %s", message_id)
+                return
+
+            # Bot-author guard
+            if message.author.bot:
+                return
+
+            reactor_count = await count_unique_reactors(message)
+            threshold = await gcfg.threshold()
+            if reactor_count < threshold:
+                return
+
+            embed = build_repost_embed(
+                message,
+                source_channel_mention=channel.mention,
+                reactor_count=reactor_count,
+            )
+            dest_id = await gcfg.destination_channel_id()
+            dest_channel = guild.get_channel_or_thread(dest_id)
+            if dest_channel is None:
+                log.warning("Destination channel %s missing for guild %s", dest_id, guild.id)
+                return
+            try:
+                await dest_channel.send(
+                    embed=embed,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+            except (discord.Forbidden, discord.HTTPException):
+                log.warning(
+                    "Could not send repost to channel %s in guild %s", dest_id, guild.id
+                )
+                # Still record dedup so we don't retry endlessly.
+
+            posted = list(await gcfg.posted_message_ids())
+            posted.append(message_id)
+            posted = trim_dedup_list(posted)
+            await gcfg.posted_message_ids.set(posted)
+            log.info("Reposted message %s to channel %s", message_id, dest_id)
+        finally:
+            self._release_lock(message_id)
+
+    async def _acquire_lock(self, message_id: int) -> asyncio.Lock:
+        lock = self._message_locks.get(message_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._message_locks[message_id] = lock
+        self._lock_refcounts[message_id] = self._lock_refcounts.get(message_id, 0) + 1
+        await lock.acquire()
+        return lock
+
+    def _release_lock(self, message_id: int) -> None:
+        lock = self._message_locks.get(message_id)
+        if lock is None:
+            return
+        if lock.locked():
+            lock.release()
+        self._lock_refcounts[message_id] = self._lock_refcounts.get(message_id, 1) - 1
+        if self._lock_refcounts[message_id] <= 0:
+            self._message_locks.pop(message_id, None)
+            self._lock_refcounts.pop(message_id, None)
