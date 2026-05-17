@@ -115,3 +115,46 @@ class TestStatusCommand:
         text = "\n".join(f.value for f in embed.fields)
         assert "<#200>" in text
         assert "7" in text
+
+
+class TestChannelCommand:
+    @pytest.mark.asyncio
+    async def test_sets_destination_to_current_channel(self, bot, config):
+        cog = _make_cog(bot, config)
+        g = FakeGuild(100)
+        bot.add_guild(g)
+        chan = FakeChannel(id=555)
+        g._channels[555] = chan
+        ctx = _ctx(g, chan)
+        await cog.reactionboard_channel.callback(cog, ctx)
+        assert config._ensure(100)["destination_channel_id"] == 555
+        sent = ctx.send.await_args.args[0]
+        assert "✅" in sent
+
+    @pytest.mark.asyncio
+    async def test_refuses_when_send_messages_missing(self, bot, config):
+        cog = _make_cog(bot, config)
+        g = FakeGuild(100)
+        bot.add_guild(g)
+        chan = FakeChannel(id=555)
+        chan._bot_perms = {"send_messages": False, "embed_links": True}
+        g._channels[555] = chan
+        ctx = _ctx(g, chan)
+        await cog.reactionboard_channel.callback(cog, ctx)
+        assert config._ensure(100)["destination_channel_id"] is None
+        sent = ctx.send.await_args.args[0]
+        assert "send_messages" in sent
+
+    @pytest.mark.asyncio
+    async def test_refuses_when_embed_links_missing(self, bot, config):
+        cog = _make_cog(bot, config)
+        g = FakeGuild(100)
+        bot.add_guild(g)
+        chan = FakeChannel(id=555)
+        chan._bot_perms = {"send_messages": True, "embed_links": False}
+        g._channels[555] = chan
+        ctx = _ctx(g, chan)
+        await cog.reactionboard_channel.callback(cog, ctx)
+        assert config._ensure(100)["destination_channel_id"] is None
+        sent = ctx.send.await_args.args[0]
+        assert "embed_links" in sent

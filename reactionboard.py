@@ -264,6 +264,28 @@ class ReactionBoard(commands.Cog):
             await ctx.send("🛑 Monitoring disabled.")
             log.info("Disabled in guild %s", ctx.guild.id)
 
+    @reactionboard_group.command(name="channel")
+    async def reactionboard_channel(self, ctx: commands.Context):
+        """Set the current channel as the repost destination."""
+        chan = ctx.channel
+        me = getattr(ctx.guild, "me", None)
+        perms = chan.permissions_for(me) if me is not None else None
+        missing = []
+        if perms is not None:
+            if not getattr(perms, "send_messages", True):
+                missing.append("send_messages")
+            if not getattr(perms, "embed_links", True):
+                missing.append("embed_links")
+        if missing:
+            await ctx.send(
+                f"❌ I'm missing required permission(s) here: {', '.join(missing)}. "
+                "Grant them in this channel's permission settings and try again."
+            )
+            return
+        await self.config.guild(ctx.guild).destination_channel_id.set(chan.id)
+        await ctx.send("✅ Reaction reposts will be sent to this channel.")
+        log.info("Destination channel set to %s in guild %s", chan.id, ctx.guild.id)
+
     @reactionboard_group.command(name="status")
     async def reactionboard_status(self, ctx: commands.Context):
         """Show current ReactionBoard configuration."""
