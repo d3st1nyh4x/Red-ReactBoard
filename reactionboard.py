@@ -41,8 +41,8 @@ class ReactionBoard(commands.Cog):
         # 1. DM guard
         if payload.guild_id is None:
             return
-        # 2. Self-bot guard
-        if payload.user_id == self.bot.user.id:
+        # 2. Self-bot guard (bot.user is None before READY)
+        if self.bot.user is None or payload.user_id == self.bot.user.id:
             return
         # 3. Resolve guild
         guild = self.bot.get_guild(payload.guild_id)
@@ -192,15 +192,24 @@ class ReactionBoard(commands.Cog):
             lock = asyncio.Lock()
             self._message_locks[message_id] = lock
         self._lock_refcounts[message_id] = self._lock_refcounts.get(message_id, 0) + 1
-        await lock.acquire()
+        try:
+            await lock.acquire()
+        except BaseException:
+            # Roll back the refcount we just took so the lock dict doesn't leak.
+            self._lock_refcounts[message_id] -= 1
+            if self._lock_refcounts[message_id] <= 0:
+                self._message_locks.pop(message_id, None)
+                self._lock_refcounts.pop(message_id, None)
+            raise
         return lock
 
     def _release_lock(self, message_id: int) -> None:
         lock = self._message_locks.get(message_id)
         if lock is None:
+            # No lock to release. This shouldn't happen in correct usage.
+            log.warning("_release_lock called for unknown message_id %s", message_id)
             return
-        if lock.locked():
-            lock.release()
+        lock.release()
         self._lock_refcounts[message_id] = self._lock_refcounts.get(message_id, 1) - 1
         if self._lock_refcounts[message_id] <= 0:
             self._message_locks.pop(message_id, None)
