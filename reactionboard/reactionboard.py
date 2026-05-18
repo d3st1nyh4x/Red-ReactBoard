@@ -140,11 +140,7 @@ class ReactionBoard(commands.Cog):
                 log.exception("HTTP error in admin-test fetch %s", message_id)
                 return True
 
-            embed = build_repost_embed(
-                message,
-                source_channel_mention=channel.mention,
-                reactor_count=await count_unique_reactors(message),
-            )
+            embed = build_repost_embed(message)
             dest_id = await gcfg.destination_channel_id()
             dest_channel = guild.get_channel_or_thread(dest_id)
             if dest_channel is None:
@@ -194,11 +190,7 @@ class ReactionBoard(commands.Cog):
             if reactor_count < threshold:
                 return
 
-            embed = build_repost_embed(
-                message,
-                source_channel_mention=channel.mention,
-                reactor_count=reactor_count,
-            )
+            embed = build_repost_embed(message)
             dest_id = await gcfg.destination_channel_id()
             dest_channel = guild.get_channel_or_thread(dest_id)
             if dest_channel is None:

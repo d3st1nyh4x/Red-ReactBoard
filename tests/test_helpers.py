@@ -158,9 +158,8 @@ from reactionboard._helpers import build_repost_embed
 
 
 # Encodes WHY: the embed is the only artifact end-users see; its structure
-# is the cog's UX. Tests pin the contract: author, content, image, channel
-# mention, reaction count, jump link. Renaming a field silently would
-# break the "starboard" look users expect.
+# is the cog's UX. Tests pin the contract: author, content, image, jump link.
+# Renaming or re-adding a field silently would break the look users expect.
 
 class TestBuildRepostEmbed:
     def _msg(self, content="hello world", attachments=None):
@@ -174,25 +173,25 @@ class TestBuildRepostEmbed:
 
     def test_sets_author_name_and_avatar(self):
         msg = self._msg()
-        embed = build_repost_embed(msg, source_channel_mention="<#200>", reactor_count=5)
+        embed = build_repost_embed(msg)
         assert embed.author.name == "alice"
         assert embed.author.icon_url == "https://example.test/avatar/1.png"
 
     def test_description_is_message_content(self):
         msg = self._msg(content="hello world")
-        embed = build_repost_embed(msg, source_channel_mention="<#200>", reactor_count=5)
+        embed = build_repost_embed(msg)
         assert embed.description == "hello world"
 
     def test_truncates_long_content_to_2000_chars(self):
         long = "x" * 2500
         msg = self._msg(content=long)
-        embed = build_repost_embed(msg, source_channel_mention="<#200>", reactor_count=5)
+        embed = build_repost_embed(msg)
         assert len(embed.description) == 2000
         assert embed.description.endswith("…")
 
     def test_empty_content_yields_no_description(self):
         msg = self._msg(content="")
-        embed = build_repost_embed(msg, source_channel_mention="<#200>", reactor_count=5)
+        embed = build_repost_embed(msg)
         # discord.Embed represents missing description as a sentinel; check via str
         assert embed.description in (None, "")
 
@@ -205,7 +204,7 @@ class TestBuildRepostEmbed:
                 FakeAttachment(url="https://cdn/other.png", content_type="image/png"),
             ]
         )
-        embed = build_repost_embed(msg, source_channel_mention="<#200>", reactor_count=5)
+        embed = build_repost_embed(msg)
         assert embed.image.url == "https://cdn/photo.png"
 
     def test_no_image_attachment_means_no_embed_image(self):
@@ -213,25 +212,25 @@ class TestBuildRepostEmbed:
         msg = self._msg(
             attachments=[FakeAttachment(url="https://cdn/text.txt", content_type="text/plain")]
         )
-        embed = build_repost_embed(msg, source_channel_mention="<#200>", reactor_count=5)
+        embed = build_repost_embed(msg)
         # discord.Embed.image returns a sentinel when unset; url attr is None / empty
         assert getattr(embed.image, "url", None) in (None, "")
 
-    def test_fields_include_channel_reactions_and_jump(self):
+    def test_only_field_is_original_jump(self):
         msg = self._msg()
-        embed = build_repost_embed(msg, source_channel_mention="<#200>", reactor_count=7)
+        embed = build_repost_embed(msg)
         fields = {f.name: f.value for f in embed.fields}
-        assert fields["Channel"] == "<#200>"
-        assert fields["Reactions"] == "7"
-        assert "Jump" in fields["Original"] and "https://discord.com/channels/100/200/42" in fields["Original"]
+        assert set(fields.keys()) == {"Original"}
+        assert "Jump" in fields["Original"]
+        assert "https://discord.com/channels/100/200/42" in fields["Original"]
 
     def test_color_is_gold(self):
         import discord
         msg = self._msg()
-        embed = build_repost_embed(msg, source_channel_mention="<#200>", reactor_count=5)
+        embed = build_repost_embed(msg)
         assert embed.color == discord.Color.gold()
 
     def test_timestamp_matches_message(self):
         msg = self._msg()
-        embed = build_repost_embed(msg, source_channel_mention="<#200>", reactor_count=5)
+        embed = build_repost_embed(msg)
         assert embed.timestamp == msg.created_at

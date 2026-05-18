@@ -54,7 +54,7 @@ def trim_dedup_list(ids: list[int]) -> list[int]:
 _MAX_DESC_LEN = 2000
 
 
-def build_repost_embed(message: Any, source_channel_mention: str, reactor_count: int) -> discord.Embed:
+def build_repost_embed(message: Any) -> discord.Embed:
     """Construct the gold embed posted to the destination channel.
 
     Pure-ish: only depends on discord.Embed and primitive fields off `message`.
@@ -77,8 +77,6 @@ def build_repost_embed(message: Any, source_channel_mention: str, reactor_count:
             embed.set_image(url=att.url)
             break
 
-    embed.add_field(name="Channel", value=source_channel_mention, inline=True)
-    embed.add_field(name="Reactions", value=str(reactor_count), inline=True)
     embed.add_field(
         name="Original",
         value=f"[Jump →]({message.jump_url})",
