@@ -151,6 +151,25 @@ class TestStatusCommand:
         field = next(f for f in embed.fields if f.name == "Filtered emoji")
         assert field.value == "<:party:777>"
 
+    @pytest.mark.asyncio
+    async def test_status_renders_custom_test_emoji_as_mention(self, bot, config):
+        # The admin-test emoji shares the filter emoji's rendering need: a
+        # custom test emoji must show its real mention resolved from the
+        # guild, not a hardcoded placeholder name.
+        cog = _make_cog(bot, config)
+        dest = FakeChannel(id=200)
+        g = FakeGuild(100, channels={200: dest})
+        g.emojis = [FakeEmoji(name="lab", id=888)]
+        bot.add_guild(g)
+        gcfg = config._ensure(100)
+        gcfg["destination_channel_id"] = 200
+        gcfg["test_emoji"] = {"id": 888}
+        ctx = _ctx(g, FakeChannel(id=1))
+        await cog.reactionboard_status.callback(cog, ctx)
+        embed = ctx.send.await_args.kwargs["embed"]
+        field = next(f for f in embed.fields if f.name == "Admin test emoji")
+        assert field.value == "<:lab:888>"
+
 
 class TestChannelCommand:
     @pytest.mark.asyncio

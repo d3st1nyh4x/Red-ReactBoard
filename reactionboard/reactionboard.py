@@ -357,7 +357,12 @@ class ReactionBoard(commands.Cog):
         if test_emoji_cfg is None:
             te_display = "not set"
         elif test_emoji_cfg.get("id"):
-            te_display = f"<:custom:{test_emoji_cfg['id']}>"
+            test_emoji = discord.utils.get(ctx.guild.emojis, id=test_emoji_cfg["id"])
+            te_display = (
+                str(test_emoji)
+                if test_emoji is not None
+                else f"(unknown emoji {test_emoji_cfg['id']})"
+            )
         else:
             te_display = test_emoji_cfg.get("unicode", "not set")
         embed.add_field(name="Admin test emoji", value=te_display, inline=True)
