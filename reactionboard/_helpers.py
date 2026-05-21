@@ -64,15 +64,19 @@ def format_filtered_emoji(filtered: Optional[list]) -> str:
     return " ".join(parts)
 
 
-async def count_unique_reactors(message: Any) -> int:
+async def count_unique_reactors(message: Any, filtered_emoji: Optional[list] = None) -> int:
     """Count distinct non-poster non-bot users reacting to a message.
 
     Iterates every reaction's user list; one user reacting with multiple
-    different emoji counts once.
+    different emoji counts once. Reactions whose emoji appears in
+    `filtered_emoji` are skipped, so a user who reacted only with filtered
+    emoji does not count toward the total.
     """
     reactors: set[int] = set()
     poster_id = message.author.id
     for reaction in message.reactions:
+        if is_filtered_emoji(reaction.emoji, filtered_emoji):
+            continue
         async for user in reaction.users():
             if user.id != poster_id and not user.bot:
                 reactors.add(user.id)

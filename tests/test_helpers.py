@@ -295,3 +295,45 @@ class TestFormatFilteredEmoji:
 
     def test_mixed_list_joined_by_spaces(self):
         assert format_filtered_emoji([{"unicode": "🎉"}, {"id": 123}]) == "🎉 <:e:123>"
+
+
+# Encodes WHY: filtered emoji must not inflate the reactor count. A user whose
+# only reaction is a filtered emoji must not push a message toward the
+# threshold; but a user who also used a normal emoji still earned a count.
+
+class TestCountUniqueReactorsWithFilter:
+    @pytest.mark.asyncio
+    async def test_reactor_using_only_filtered_emoji_is_dropped(self):
+        msg = FakeMessage(
+            id=10,
+            author=FakeAuthor(id=1),
+            reactions=[
+                FakeReaction("👍", user_ids=[2, 3]),
+                FakeReaction("🤡", user_ids=[4]),
+            ],
+        )
+        # 🤡 is filtered → user 4 (only reacted with 🤡) drops; 2 and 3 stay.
+        assert await count_unique_reactors(msg, [{"unicode": "🤡"}]) == 2
+
+    @pytest.mark.asyncio
+    async def test_reactor_using_filtered_and_normal_emoji_still_counts(self):
+        msg = FakeMessage(
+            id=10,
+            author=FakeAuthor(id=1),
+            reactions=[
+                FakeReaction("👍", user_ids=[2]),
+                FakeReaction("🤡", user_ids=[2]),
+            ],
+        )
+        # user 2 reacted with both; the non-filtered 👍 keeps them counted.
+        assert await count_unique_reactors(msg, [{"unicode": "🤡"}]) == 1
+
+    @pytest.mark.asyncio
+    async def test_omitting_filter_arg_counts_everyone(self):
+        msg = FakeMessage(
+            id=10,
+            author=FakeAuthor(id=1),
+            reactions=[FakeReaction("🤡", user_ids=[2, 3])],
+        )
+        # No filter passed → backward-compatible: every reactor counts.
+        assert await count_unique_reactors(msg) == 2
