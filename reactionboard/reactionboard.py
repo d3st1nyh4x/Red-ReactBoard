@@ -64,6 +64,7 @@ class ReactionBoard(commands.Cog):
             threshold=5,
             posted_message_ids=[],
             test_emoji=None,
+            filtered_emoji=[],
         )
         self._message_locks: dict[int, asyncio.Lock] = {}
         self._lock_refcounts: dict[int, int] = {}

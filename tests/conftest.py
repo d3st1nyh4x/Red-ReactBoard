@@ -42,6 +42,7 @@ class FakeConfig:
         "threshold": 5,
         "posted_message_ids": [],
         "test_emoji": None,
+        "filtered_emoji": [],
     }
 
     def __init__(self):
