@@ -116,6 +116,23 @@ class TestStatusCommand:
         assert "<#200>" in text
         assert "7" in text
 
+    @pytest.mark.asyncio
+    async def test_status_shows_filtered_emoji(self, bot, config):
+        # The status embed must surface the filter so admins can see and
+        # audit which emoji are excluded from the count.
+        cog = _make_cog(bot, config)
+        dest = FakeChannel(id=200)
+        g = FakeGuild(100, channels={200: dest})
+        bot.add_guild(g)
+        gcfg = config._ensure(100)
+        gcfg["destination_channel_id"] = 200
+        gcfg["filtered_emoji"] = [{"unicode": "🤡"}]
+        ctx = _ctx(g, FakeChannel(id=1))
+        await cog.reactionboard_status.callback(cog, ctx)
+        embed = ctx.send.await_args.kwargs["embed"]
+        field = next(f for f in embed.fields if f.name == "Filtered emoji")
+        assert "🤡" in field.value
+
 
 class TestChannelCommand:
     @pytest.mark.asyncio

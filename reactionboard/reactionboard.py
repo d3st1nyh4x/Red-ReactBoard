@@ -322,6 +322,7 @@ class ReactionBoard(commands.Cog):
         dest_id = await gcfg.destination_channel_id()
         threshold = await gcfg.threshold()
         test_emoji_cfg = await gcfg.test_emoji()
+        filtered = await gcfg.filtered_emoji()
         posted = await gcfg.posted_message_ids()
 
         embed = discord.Embed(
@@ -360,6 +361,12 @@ class ReactionBoard(commands.Cog):
         else:
             te_display = test_emoji_cfg.get("unicode", "not set")
         embed.add_field(name="Admin test emoji", value=te_display, inline=True)
+
+        embed.add_field(
+            name="Filtered emoji",
+            value=format_filtered_emoji(filtered),
+            inline=False,
+        )
 
         embed.add_field(name="Reposted so far", value=str(len(posted)), inline=True)
 
