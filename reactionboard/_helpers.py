@@ -46,6 +46,24 @@ def is_filtered_emoji(reaction_emoji: Any, filtered: Optional[list]) -> bool:
     return any(entry.get("unicode") == name for entry in filtered)
 
 
+def format_filtered_emoji(filtered: Optional[list]) -> str:
+    """Render the filter list for command feedback and the status embed.
+
+    Custom emoji become `<:e:{id}>` (Discord renders by id; the name is
+    cosmetic). Unicode emoji render as the grapheme itself. An empty / None
+    list renders as the word "none".
+    """
+    if not filtered:
+        return "none"
+    parts = []
+    for entry in filtered:
+        if entry.get("id") is not None:
+            parts.append(f"<:e:{entry['id']}>")
+        else:
+            parts.append(entry.get("unicode", "?"))
+    return " ".join(parts)
+
+
 async def count_unique_reactors(message: Any) -> int:
     """Count distinct non-poster non-bot users reacting to a message.
 

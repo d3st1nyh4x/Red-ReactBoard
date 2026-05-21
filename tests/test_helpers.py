@@ -272,3 +272,26 @@ class TestIsFilteredEmoji:
         assert is_filtered_emoji("🔥", flist) is True
         assert is_filtered_emoji(FakeEmoji(name="x", id=123), flist) is True
         assert is_filtered_emoji("👍", flist) is False
+
+
+from reactionboard._helpers import format_filtered_emoji
+
+
+# Encodes WHY: this string is shown in command feedback and the status embed.
+# Both reaction emoji kinds must render, and an empty list must read as a word
+# ("none") rather than a blank that looks like a bug.
+
+class TestFormatFilteredEmoji:
+    def test_empty_list_renders_none(self):
+        assert format_filtered_emoji([]) == "none"
+        assert format_filtered_emoji(None) == "none"
+
+    def test_unicode_entry_renders_as_the_char(self):
+        assert format_filtered_emoji([{"unicode": "🎉"}]) == "🎉"
+
+    def test_custom_entry_renders_as_emoji_mention(self):
+        # Discord renders a custom emoji by id; the name part is cosmetic.
+        assert format_filtered_emoji([{"id": 123}]) == "<:e:123>"
+
+    def test_mixed_list_joined_by_spaces(self):
+        assert format_filtered_emoji([{"unicode": "🎉"}, {"id": 123}]) == "🎉 <:e:123>"
