@@ -187,7 +187,8 @@ class ReactionBoard(commands.Cog):
             if message.author.bot:
                 return
 
-            reactor_count = await count_unique_reactors(message)
+            filtered = await gcfg.filtered_emoji()
+            reactor_count = await count_unique_reactors(message, filtered)
             threshold = await gcfg.threshold()
             if reactor_count < threshold:
                 return

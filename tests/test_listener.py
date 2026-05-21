@@ -401,3 +401,58 @@ class TestAdminTestPath:
 
         await cog._handle_reaction(payload)
         assert dest._send.await_count == 0
+
+
+class TestListenerFiltering:
+    # Encodes WHY: the filter only matters if it actually changes repost
+    # decisions — a filtered-only reactor must not tip a message over the
+    # threshold, while normal reactions must still trigger reposts.
+
+    @pytest.mark.asyncio
+    async def test_filtered_only_reactor_does_not_count_toward_threshold(self, bot, config):
+        cog = _make_cog(bot, config)
+        g, dest, src = _setup_basic(config, bot, threshold=2)
+        config._ensure(100)["filtered_emoji"] = [{"unicode": "🤡"}]
+        msg = FakeMessage(
+            id=10,
+            author=FakeAuthor(id=3),
+            reactions=[
+                FakeReaction("👍", user_ids=[2]),
+                FakeReaction("🤡", user_ids=[4]),
+            ],
+        )
+        src._fetch_message = AsyncMock(return_value=msg)
+        payload = FakePayload(
+            guild_id=100, channel_id=300, message_id=10,
+            user_id=4, message_author_id=3,
+            emoji=FakeEmoji(name="🤡", id=None),
+            member=FakeMember(id=4),
+        )
+
+        await cog._handle_reaction(payload)
+
+        # Only user 2 (👍) counts; user 4's 🤡 is filtered → 1 < threshold 2.
+        assert dest._send.await_count == 0
+
+    @pytest.mark.asyncio
+    async def test_unfiltered_reactions_still_trigger_repost(self, bot, config):
+        cog = _make_cog(bot, config)
+        g, dest, src = _setup_basic(config, bot, threshold=2)
+        config._ensure(100)["filtered_emoji"] = [{"unicode": "🤡"}]
+        msg = FakeMessage(
+            id=10,
+            author=FakeAuthor(id=3),
+            reactions=[FakeReaction("👍", user_ids=[2, 4])],
+        )
+        src._fetch_message = AsyncMock(return_value=msg)
+        payload = FakePayload(
+            guild_id=100, channel_id=300, message_id=10,
+            user_id=4, message_author_id=3,
+            emoji=FakeEmoji(name="👍", id=None),
+            member=FakeMember(id=4),
+        )
+
+        await cog._handle_reaction(payload)
+
+        # Both 👍 reactors count → 2 >= threshold → repost happens.
+        assert dest._send.await_count == 1
