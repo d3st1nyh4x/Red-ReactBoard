@@ -13,7 +13,7 @@ A Red-DiscordBot cog that watches reactions across the server and reposts qualif
 - `[p]reactionboard toggle` — enable/disable monitoring (default off).
 - `[p]reactionboard threshold <n>` — set the unique-reactor threshold (2–100, default 5).
 - `[p]reactionboard test [emoji]` — when set, an admin reacting with this emoji triggers an instant repost regardless of threshold or other state. Omit to disable.
-- `[p]reactionboard filter [emoji]` — toggle an emoji in the reaction-count filter list; reactions with a filtered emoji don't count toward the threshold. Run again with the same emoji to remove it; omit the emoji to list the current filters (max 100).
+- `[p]reactionboard filter [emoji]` — toggle an emoji in the reaction-count filter list; reactions with a filtered emoji don't count toward the threshold. Run again with the same emoji to remove it; omit the emoji to list the current filters. The list holds up to 100 emoji; adding more is rejected until you remove one.
 - `[p]reactionboard status` — show current configuration.
 
 Alias: `[p]rb`.
