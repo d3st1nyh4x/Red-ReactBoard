@@ -234,3 +234,41 @@ class TestBuildRepostEmbed:
         msg = self._msg()
         embed = build_repost_embed(msg)
         assert embed.timestamp == msg.created_at
+
+
+from reactionboard._helpers import is_filtered_emoji
+
+
+# Encodes WHY: filtered emoji must be dropped from the reactor count, so the
+# match has to work for both shapes discord delivers as Reaction.emoji — a
+# bare str for unicode emoji, an object with .id for custom emoji. Matching
+# custom emoji by id (not name) keeps the filter stable across emoji renames.
+
+class TestIsFilteredEmoji:
+    def test_returns_false_when_filter_list_empty(self):
+        # No filter configured → nothing is ever filtered.
+        assert is_filtered_emoji("👍", []) is False
+        assert is_filtered_emoji("👍", None) is False
+
+    def test_matches_custom_emoji_by_id(self):
+        assert is_filtered_emoji(FakeEmoji(name="cool", id=123), [{"id": 123}]) is True
+
+    def test_rejects_custom_emoji_with_different_id(self):
+        assert is_filtered_emoji(FakeEmoji(name="cool", id=999), [{"id": 123}]) is False
+
+    def test_matches_unicode_emoji_given_a_str(self):
+        # discord delivers Reaction.emoji as a bare str for unicode emoji.
+        assert is_filtered_emoji("🎉", [{"unicode": "🎉"}]) is True
+
+    def test_matches_unicode_emoji_given_an_object(self):
+        # PartialEmoji form: an object with .name set and .id None.
+        assert is_filtered_emoji(FakeEmoji(name="🎉", id=None), [{"unicode": "🎉"}]) is True
+
+    def test_rejects_unicode_emoji_not_in_list(self):
+        assert is_filtered_emoji("🔥", [{"unicode": "🎉"}]) is False
+
+    def test_matches_against_a_mixed_longer_list(self):
+        flist = [{"unicode": "🎉"}, {"id": 123}, {"unicode": "🔥"}]
+        assert is_filtered_emoji("🔥", flist) is True
+        assert is_filtered_emoji(FakeEmoji(name="x", id=123), flist) is True
+        assert is_filtered_emoji("👍", flist) is False

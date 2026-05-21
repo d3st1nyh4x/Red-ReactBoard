@@ -23,6 +23,29 @@ def matches_test_emoji(payload_emoji: Any, cfg: Optional[dict]) -> bool:
     return False
 
 
+def is_filtered_emoji(reaction_emoji: Any, filtered: Optional[list]) -> bool:
+    """True iff a reaction's emoji is in the filtered list.
+
+    `reaction_emoji` is discord's Reaction.emoji: a bare `str` for a unicode
+    emoji, or an object with `.id` / `.name` for a custom emoji. `filtered` is
+    a list of {"id": int} | {"unicode": str} dicts (None / empty -> no match).
+    Custom emoji match by id (survives renames); unicode emoji match by the
+    exact grapheme string.
+    """
+    if not filtered:
+        return False
+    emoji_id = getattr(reaction_emoji, "id", None)
+    if emoji_id is not None:
+        return any(entry.get("id") == emoji_id for entry in filtered)
+    if isinstance(reaction_emoji, str):
+        name = reaction_emoji
+    else:
+        name = getattr(reaction_emoji, "name", None)
+    if name is None:
+        return False
+    return any(entry.get("unicode") == name for entry in filtered)
+
+
 async def count_unique_reactors(message: Any) -> int:
     """Count distinct non-poster non-bot users reacting to a message.
 
