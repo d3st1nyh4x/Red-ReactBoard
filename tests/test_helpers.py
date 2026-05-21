@@ -275,11 +275,13 @@ class TestIsFilteredEmoji:
 
 
 from reactionboard._helpers import format_filtered_emoji
+from tests.conftest import FakeGuild
 
 
 # Encodes WHY: this string is shown in command feedback and the status embed.
-# Both reaction emoji kinds must render, and an empty list must read as a word
-# ("none") rather than a blank that looks like a bug.
+# A custom emoji must render as a real, resolvable mention — Discord shows the
+# bare `:name:` text (or nothing) for a mention with the wrong name or a
+# missing animated flag. An empty list must read as the word "none".
 
 class TestFormatFilteredEmoji:
     def test_empty_list_renders_none(self):
@@ -289,12 +291,32 @@ class TestFormatFilteredEmoji:
     def test_unicode_entry_renders_as_the_char(self):
         assert format_filtered_emoji([{"unicode": "🎉"}]) == "🎉"
 
-    def test_custom_entry_renders_as_emoji_mention(self):
-        # Discord renders a custom emoji by id; the name part is cosmetic.
-        assert format_filtered_emoji([{"id": 123}]) == "<:e:123>"
+    def test_custom_entry_renders_resolved_mention(self):
+        # The stored id alone is not renderable; the emoji must be resolved
+        # from the guild so its real name goes into the mention.
+        guild = FakeGuild(1)
+        guild.emojis = [FakeEmoji(name="party", id=123)]
+        assert format_filtered_emoji([{"id": 123}], guild) == "<:party:123>"
+
+    def test_animated_custom_entry_renders_with_a_prefix(self):
+        # Animated custom emoji need the `<a:...>` form — a `<:...>` mention
+        # for an animated emoji does not render. This is the bug case.
+        guild = FakeGuild(1)
+        guild.emojis = [FakeEmoji(name="dance", id=456, animated=True)]
+        assert format_filtered_emoji([{"id": 456}], guild) == "<a:dance:456>"
+
+    def test_unresolvable_custom_entry_falls_back_to_label(self):
+        # An emoji deleted from the guild can't render; show a plain label
+        # with the id rather than a broken mention.
+        guild = FakeGuild(1)  # no emojis registered
+        out = format_filtered_emoji([{"id": 789}], guild)
+        assert "789" in out
+        assert "<:" not in out and "<a:" not in out
 
     def test_mixed_list_joined_by_spaces(self):
-        assert format_filtered_emoji([{"unicode": "🎉"}, {"id": 123}]) == "🎉 <:e:123>"
+        guild = FakeGuild(1)
+        guild.emojis = [FakeEmoji(name="party", id=123)]
+        assert format_filtered_emoji([{"unicode": "🎉"}, {"id": 123}], guild) == "🎉 <:party:123>"
 
 
 # Encodes WHY: filtered emoji must not inflate the reactor count. A user whose

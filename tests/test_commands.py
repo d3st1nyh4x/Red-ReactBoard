@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from tests.conftest import FakeBot, FakeChannel, FakeConfig, FakeGuild
+from tests.conftest import FakeBot, FakeChannel, FakeConfig, FakeEmoji, FakeGuild
 
 
 def _make_cog(bot, config):
@@ -132,6 +132,24 @@ class TestStatusCommand:
         embed = ctx.send.await_args.kwargs["embed"]
         field = next(f for f in embed.fields if f.name == "Filtered emoji")
         assert "🤡" in field.value
+
+    @pytest.mark.asyncio
+    async def test_status_renders_custom_filtered_emoji_as_mention(self, bot, config):
+        # A custom filtered emoji must render as its real mention in status,
+        # not as a placeholder — admins need to recognise which emoji it is.
+        cog = _make_cog(bot, config)
+        dest = FakeChannel(id=200)
+        g = FakeGuild(100, channels={200: dest})
+        g.emojis = [FakeEmoji(name="party", id=777)]
+        bot.add_guild(g)
+        gcfg = config._ensure(100)
+        gcfg["destination_channel_id"] = 200
+        gcfg["filtered_emoji"] = [{"id": 777}]
+        ctx = _ctx(g, FakeChannel(id=1))
+        await cog.reactionboard_status.callback(cog, ctx)
+        embed = ctx.send.await_args.kwargs["embed"]
+        field = next(f for f in embed.fields if f.name == "Filtered emoji")
+        assert field.value == "<:party:777>"
 
 
 class TestChannelCommand:
@@ -335,3 +353,15 @@ class TestFilterCommand:
         await cog.reactionboard_filter.callback(cog, ctx, emoji="🤡")
         assert len(config._ensure(100)["filtered_emoji"]) == _MAX_FILTERED_EMOJI - 1
         assert "Removed" in ctx.send.await_args.args[0]
+
+    @pytest.mark.asyncio
+    async def test_no_argument_lists_custom_emoji_as_mention(self, bot, config):
+        # Listing must render a custom filtered emoji as its real mention,
+        # resolved from the guild — not as a placeholder.
+        cog = _make_cog(bot, config)
+        g = FakeGuild(100)
+        g.emojis = [FakeEmoji(name="party", id=777)]
+        config._ensure(100)["filtered_emoji"] = [{"id": 777}]
+        ctx = _ctx(g, FakeChannel(id=1))
+        await cog.reactionboard_filter.callback(cog, ctx, emoji=None)
+        assert "<:party:777>" in ctx.send.await_args.args[0]

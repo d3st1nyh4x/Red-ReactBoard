@@ -364,7 +364,7 @@ class ReactionBoard(commands.Cog):
 
         embed.add_field(
             name="Filtered emoji",
-            value=format_filtered_emoji(filtered),
+            value=format_filtered_emoji(filtered, ctx.guild),
             inline=False,
         )
 
@@ -408,7 +408,7 @@ class ReactionBoard(commands.Cog):
         filtered = list(await gcfg.filtered_emoji())
 
         if emoji is None:
-            await ctx.send(f"Currently filtered: {format_filtered_emoji(filtered)}")
+            await ctx.send(f"Currently filtered: {format_filtered_emoji(filtered, ctx.guild)}")
             return
 
         parsed, err = await _parse_test_emoji_arg(ctx, emoji)
@@ -431,6 +431,6 @@ class ReactionBoard(commands.Cog):
 
         await gcfg.filtered_emoji.set(filtered)
         await ctx.send(
-            f"✅ {verb} {emoji}. Currently filtered: {format_filtered_emoji(filtered)}"
+            f"✅ {verb} {emoji}. Currently filtered: {format_filtered_emoji(filtered, ctx.guild)}"
         )
         log.info("Filter %s in guild %s: %s", verb.lower(), ctx.guild.id, parsed)

@@ -63,9 +63,15 @@ class FakeConfig:
 
 @dataclass
 class FakeEmoji:
-    """Mimics discord.PartialEmoji enough for our matching logic."""
+    """Mimics discord.PartialEmoji / discord.Emoji enough for our logic."""
     name: Optional[str] = None
     id: Optional[int] = None
+    animated: bool = False
+
+    def __str__(self) -> str:
+        # Mirror discord.Emoji.__str__ so format_filtered_emoji can render it.
+        prefix = "a" if self.animated else ""
+        return f"<{prefix}:{self.name}:{self.id}>"
 
 
 @dataclass

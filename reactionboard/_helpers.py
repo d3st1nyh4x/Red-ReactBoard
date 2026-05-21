@@ -46,19 +46,24 @@ def is_filtered_emoji(reaction_emoji: Any, filtered: Optional[list]) -> bool:
     return any(entry.get("unicode") == name for entry in filtered)
 
 
-def format_filtered_emoji(filtered: Optional[list]) -> str:
+def format_filtered_emoji(filtered: Optional[list], guild: Any = None) -> str:
     """Render the filter list for command feedback and the status embed.
 
-    Custom emoji become `<:e:{id}>` (Discord renders by id; the name is
-    cosmetic). Unicode emoji render as the grapheme itself. An empty / None
-    list renders as the word "none".
+    Custom emoji are resolved against `guild` and rendered via the live
+    emoji's own mention (`<:name:id>`, or `<a:name:id>` when animated) — the
+    stored id alone is not a renderable mention. A custom emoji that can't be
+    resolved (deleted, or no guild given) shows a plain text label instead.
+    Unicode emoji render as the grapheme itself. An empty / None list renders
+    as the word "none".
     """
     if not filtered:
         return "none"
     parts = []
     for entry in filtered:
-        if entry.get("id") is not None:
-            parts.append(f"<:e:{entry['id']}>")
+        emoji_id = entry.get("id")
+        if emoji_id is not None:
+            emoji = discord.utils.get(guild.emojis, id=emoji_id) if guild is not None else None
+            parts.append(str(emoji) if emoji is not None else f"(unknown emoji {emoji_id})")
         else:
             parts.append(entry.get("unicode", "?"))
     return " ".join(parts)
