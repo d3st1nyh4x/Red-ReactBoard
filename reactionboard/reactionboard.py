@@ -6,7 +6,7 @@ from typing import Optional
 import discord
 from redbot.core import Config, commands
 
-from ._helpers import build_repost_embed, count_unique_reactors, matches_test_emoji, trim_dedup_list
+from ._helpers import build_repost_embed, count_unique_reactors, format_filtered_emoji, matches_test_emoji, trim_dedup_list
 
 log = logging.getLogger("red.reactionboard")
 
@@ -14,6 +14,7 @@ _CONFIG_IDENTIFIER = 0x52454143_54424F41  # "REACTBOA" loosely; arbitrary stable
 
 _SHORTCODE_RE = re.compile(r"^:[A-Za-z0-9_]+:$")
 _MAX_TEST_EMOJI_BYTES = 32
+_MAX_FILTERED_EMOJI = 100
 
 
 async def _parse_test_emoji_arg(ctx, arg: str, _convert=None):
@@ -386,3 +387,42 @@ class ReactionBoard(commands.Cog):
             "Admins reacting with this on any message will trigger an instant repost."
         )
         log.info("Test emoji set in guild %s: %s", ctx.guild.id, parsed)
+
+    @reactionboard_group.command(name="filter")
+    async def reactionboard_filter(self, ctx: commands.Context, emoji: str = None):
+        """Toggle an emoji in the reaction-count filter list.
+
+        Reactions with a filtered emoji don't count toward the threshold.
+        Run again with the same emoji to remove it. Omit the emoji to just
+        list the current filters.
+        """
+        gcfg = self.config.guild(ctx.guild)
+        filtered = list(await gcfg.filtered_emoji())
+
+        if emoji is None:
+            await ctx.send(f"Currently filtered: {format_filtered_emoji(filtered)}")
+            return
+
+        parsed, err = await _parse_test_emoji_arg(ctx, emoji)
+        if err is not None:
+            await ctx.send(err)
+            return
+
+        if parsed in filtered:
+            filtered.remove(parsed)
+            verb = "Removed"
+        else:
+            if len(filtered) >= _MAX_FILTERED_EMOJI:
+                await ctx.send(
+                    f"❌ Filter list is full ({_MAX_FILTERED_EMOJI} max). "
+                    "Remove an emoji before adding another."
+                )
+                return
+            filtered.append(parsed)
+            verb = "Added"
+
+        await gcfg.filtered_emoji.set(filtered)
+        await ctx.send(
+            f"✅ {verb} {emoji}. Currently filtered: {format_filtered_emoji(filtered)}"
+        )
+        log.info("Filter %s in guild %s: %s", verb.lower(), ctx.guild.id, parsed)

@@ -237,3 +237,84 @@ class TestTestCommand:
         assert result is None
         assert error is not None
         assert "this server" in error.lower()
+
+
+class TestFilterCommand:
+    @pytest.mark.asyncio
+    async def test_adds_emoji_to_empty_filter_list(self, bot, config):
+        cog = _make_cog(bot, config)
+        g = FakeGuild(100)
+        ctx = _ctx(g, FakeChannel(id=1))
+        await cog.reactionboard_filter.callback(cog, ctx, emoji="🤡")
+        assert config._ensure(100)["filtered_emoji"] == [{"unicode": "🤡"}]
+        sent = ctx.send.await_args.args[0]
+        assert "Added" in sent and "🤡" in sent
+
+    @pytest.mark.asyncio
+    async def test_toggling_an_existing_emoji_removes_it(self, bot, config):
+        # filter is a toggle: the same emoji twice means add then remove.
+        cog = _make_cog(bot, config)
+        g = FakeGuild(100)
+        config._ensure(100)["filtered_emoji"] = [{"unicode": "🤡"}]
+        ctx = _ctx(g, FakeChannel(id=1))
+        await cog.reactionboard_filter.callback(cog, ctx, emoji="🤡")
+        assert config._ensure(100)["filtered_emoji"] == []
+        assert "Removed" in ctx.send.await_args.args[0]
+
+    @pytest.mark.asyncio
+    async def test_no_argument_lists_without_mutating(self, bot, config):
+        cog = _make_cog(bot, config)
+        g = FakeGuild(100)
+        config._ensure(100)["filtered_emoji"] = [{"unicode": "🤡"}]
+        ctx = _ctx(g, FakeChannel(id=1))
+        await cog.reactionboard_filter.callback(cog, ctx, emoji=None)
+        # listing must not change state
+        assert config._ensure(100)["filtered_emoji"] == [{"unicode": "🤡"}]
+        assert "🤡" in ctx.send.await_args.args[0]
+
+    @pytest.mark.asyncio
+    async def test_no_argument_empty_list_reads_as_none(self, bot, config):
+        cog = _make_cog(bot, config)
+        g = FakeGuild(100)
+        ctx = _ctx(g, FakeChannel(id=1))
+        await cog.reactionboard_filter.callback(cog, ctx, emoji=None)
+        assert "none" in ctx.send.await_args.args[0].lower()
+
+    @pytest.mark.asyncio
+    async def test_invalid_emoji_rejected_without_state_change(self, bot, config):
+        # Reuses the test-emoji parser: plain ASCII is not an emoji.
+        cog = _make_cog(bot, config)
+        g = FakeGuild(100)
+        ctx = _ctx(g, FakeChannel(id=1))
+        await cog.reactionboard_filter.callback(cog, ctx, emoji="x")
+        assert config._ensure(100)["filtered_emoji"] == []
+        assert "❌" in ctx.send.await_args.args[0]
+
+    @pytest.mark.asyncio
+    async def test_adding_when_list_is_full_is_rejected(self, bot, config):
+        # The cap bounds Config growth; a full list must refuse new emoji.
+        from reactionboard.reactionboard import _MAX_FILTERED_EMOJI
+        cog = _make_cog(bot, config)
+        g = FakeGuild(100)
+        full = [{"unicode": chr(0x1F600 + i)} for i in range(_MAX_FILTERED_EMOJI)]
+        config._ensure(100)["filtered_emoji"] = full
+        ctx = _ctx(g, FakeChannel(id=1))
+        await cog.reactionboard_filter.callback(cog, ctx, emoji="🤡")
+        stored = config._ensure(100)["filtered_emoji"]
+        assert len(stored) == _MAX_FILTERED_EMOJI
+        assert {"unicode": "🤡"} not in stored
+        assert "full" in ctx.send.await_args.args[0].lower()
+
+    @pytest.mark.asyncio
+    async def test_removing_when_list_is_full_still_works(self, bot, config):
+        # Toggling an already-filtered emoji off is never blocked by the cap.
+        from reactionboard.reactionboard import _MAX_FILTERED_EMOJI
+        cog = _make_cog(bot, config)
+        g = FakeGuild(100)
+        full = [{"unicode": chr(0x1F600 + i)} for i in range(_MAX_FILTERED_EMOJI - 1)]
+        full.append({"unicode": "🤡"})
+        config._ensure(100)["filtered_emoji"] = full
+        ctx = _ctx(g, FakeChannel(id=1))
+        await cog.reactionboard_filter.callback(cog, ctx, emoji="🤡")
+        assert len(config._ensure(100)["filtered_emoji"]) == _MAX_FILTERED_EMOJI - 1
+        assert "Removed" in ctx.send.await_args.args[0]
